@@ -319,12 +319,12 @@ async function handleFinanceAction(
     if (action === 'transaction') {
       const description = String(body.description ?? '').trim();
       const type = String(body.type ?? 'expense');
-      const category = String(body.category ?? 'Personal');
+      const category = String(body.category ?? '').trim() || 'Personal';
       const occurredOn = String(
         body.occurredOn ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()),
       ).trim();
-      const account = String(body.account ?? 'UPI wallet');
-      const paymentMethod = String(body.paymentMethod ?? 'UPI');
+      const account = String(body.account ?? '').trim() || 'UPI wallet';
+      const paymentMethod = String(body.paymentMethod ?? '').trim() || 'UPI';
       const amountPaise = toPaise(body.amount, 1);
       if (
         !description ||
@@ -372,10 +372,12 @@ async function handleFinanceAction(
         const type = String(item.type ?? 'expense');
         const category = String(item.category ?? 'Personal').trim() || 'Personal';
         if (!description || amountPaise === null || !validDate(occurredOn) || !['income', 'expense', 'savings'].includes(type)) return [];
-        const key = JSON.stringify([description,amountPaise,occurredOn,type,String(item.account ?? 'Bank account')]);
+        const account = String(item.account ?? '').trim() || 'Bank account';
+        const paymentMethod = String(item.paymentMethod ?? '').trim() || 'Bank transfer';
+        const key = JSON.stringify([description,amountPaise,occurredOn,type,account]);
         if (known.has(key)) return [];
         known.add(key);
-        return [db.prepare(`INSERT INTO student_transactions (id, user_id, description, amount_paise, type, category, occurred_on, account, payment_method, note, is_demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`).bind(crypto.randomUUID(), user.userId, description, amountPaise, type, category, occurredOn, String(item.account ?? 'Bank account'), String(item.paymentMethod ?? 'Bank transfer'), 'Imported from CSV', new Date().toISOString())];
+        return [db.prepare(`INSERT INTO student_transactions (id, user_id, description, amount_paise, type, category, occurred_on, account, payment_method, note, is_demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`).bind(crypto.randomUUID(), user.userId, description, amountPaise, type, category, occurredOn, account, paymentMethod, 'Imported from CSV', new Date().toISOString())];
       });
       if (statements.length) await db.batch(statements);
       return Response.json({ ok: true, imported: statements.length, skipped: rows.length - statements.length });
