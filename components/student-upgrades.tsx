@@ -28,8 +28,9 @@ export function StudentUpgrades({ data, userKey, onRefresh, onNavigate, view }: 
     const available = Math.max(0, Math.min(income - expense - saved, budget ? budget - expense : Infinity) - reserved - goalPlan);
     const due = items.filter(x => x.kind === 'bill').sort((a, b) => a.due.localeCompare(b.due));
     const previous = new Date(today + 'T12:00:00Z'); previous.setUTCDate(1); previous.setUTCMonth(previous.getUTCMonth() - 1); const previousMonth = previous.toISOString().slice(0, 7);
-    const cat = [...new Set(current.filter(t => t.type === 'expense').map(t => t.category))];
-    const insights = cat.map(category => { const now = current.filter(t => t.type === 'expense' && t.category === category).reduce((s, t) => s + t.amountPaise, 0); const before = data.transactions.filter(t => t.type === 'expense' && t.category === category && t.occurredOn.startsWith(previousMonth) && Number(t.occurredOn.slice(-2)) <= Number(today.slice(-2))).reduce((s, t) => s + t.amountPaise, 0); return { category, delta: now - before, before }; }).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 3);
+    const previousWindow = data.transactions.filter(t => t.type === 'expense' && t.occurredOn.startsWith(previousMonth) && Number(t.occurredOn.slice(-2)) <= Number(today.slice(-2)));
+    const cat = [...new Set([...current.filter(t => t.type === 'expense'), ...previousWindow].map(t => t.category))];
+    const insights = cat.map(category => { const now = current.filter(t => t.type === 'expense' && t.category === category).reduce((s, t) => s + t.amountPaise, 0); const before = previousWindow.filter(t => t.category === category).reduce((s, t) => s + t.amountPaise, 0); return { category, delta: now - before, before }; }).filter(x => x.delta !== 0 || x.before > 0).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 3);
     if (!['overview', 'toolkit', 'reports', 'settings'].includes(view)) return null;
     return <section className="student-upgrades" aria-label="Student daily planner">
         {error && <div role="alert" className="upgrade-error">{error} <Button variant="outline" onClick={() => void load()}>Retry</Button></div>}
