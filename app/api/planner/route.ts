@@ -11,15 +11,23 @@ export async function GET() {
 }
 export async function POST(request: Request) {
  const user = await getChatGPTUser(); if (!user) return fail('Please sign in.',401);
+ let b: Record<string, any>;
  try {
-  const b = await request.json() as Record<string, any>; const db = env.DB;
+  const parsed = await request.json();
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('Invalid JSON payload.', 400);
+  b = parsed as Record<string, any>;
+ } catch { return fail('Invalid JSON payload.', 400); }
+ try {
+  const db = env.DB;
   if (b.action === 'create') {
    const amountPaise = Math.round(Number(b.amount) * 100), name = String(b.name || '').trim().slice(0,120);
    if (!name || !Number.isSafeInteger(amountPaise) || amountPaise <= 0 || amountPaise > 10000000000) return fail('Enter a name and a valid positive amount.');
    let payload;
    if (b.kind === 'bill') {
     if (!validDate(b.due) || !['monthly','weekly','yearly'].includes(b.frequency)) return fail('Choose a valid due date and frequency.');
-    payload = {name,amountPaise,due:b.due,frequency:b.frequency,anchorDay:Number(b.due.slice(-2)),category:String(b.category||'Subscriptions').slice(0,80),account:String(b.account||'Bank account').slice(0,80)};
+    const category = String(b.category ?? '').trim().slice(0,80) || 'Subscriptions';
+    const account = String(b.account ?? '').trim().slice(0,80) || 'Bank account';
+    payload = {name,amountPaise,due:b.due,frequency:b.frequency,anchorDay:Number(b.due.slice(-2)),category,account};
    } else if (b.kind === 'split') {
     const people = [...new Set(String(b.people || '').split(',').map((x:string)=>x.trim()).filter(Boolean))];
     const payer = String(b.payer||'').trim();
@@ -38,10 +46,13 @@ export async function POST(request: Request) {
    } else if (b.action === 'pay' && row.kind === 'bill') {
     if (b.due !== item.due) return fail('This bill was already updated. Refresh before paying.');
     const updated = {...item,due:nextDue(item.due,item.frequency,item.anchorDay)};
-    await db.batch([
+    const results = await db.batch([
      db.prepare("INSERT OR IGNORE INTO student_transactions (id,user_id,description,amount_paise,type,category,occurred_on,account,payment_method,note,is_demo,created_at) VALUES (?,?,?,?,'expense',?,?,?,'Bank transfer',?,0,?)").bind('bill:'+b.id+':'+item.due,user.userId,item.name,item.amountPaise,item.category,new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date()),item.account,'Recurring bill due '+item.due,new Date().toISOString()),
      db.prepare('UPDATE student_planner_items SET payload=? WHERE id=? AND user_id=? AND payload=?').bind(JSON.stringify(updated),b.id,user.userId,row.payload)
     ]);
+    const updateResult = results[1] as { meta?: { changes?: number }; changes?: number } | undefined;
+    const updatedRows = updateResult?.meta?.changes ?? updateResult?.changes ?? 1;
+    if (updatedRows === 0) return fail('This bill was already updated. Refresh before paying.', 409);
    } else return fail('Unknown action.');
   }
   return Response.json({ok:true});
