@@ -276,8 +276,8 @@ export async function POST(request: Request) {
       const type = String(body.type ?? 'expense');
       const category = String(body.category ?? 'Personal');
       const occurredOn = String(
-        body.occurredOn ?? new Date().toISOString().slice(0, 10),
-      );
+        body.occurredOn ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()),
+      ).trim();
       const account = String(body.account ?? 'UPI wallet');
       const paymentMethod = String(body.paymentMethod ?? 'UPI');
       const amount = Number(body.amount);
@@ -285,10 +285,11 @@ export async function POST(request: Request) {
         !description ||
         !Number.isFinite(amount) ||
         amount <= 0 ||
+        !validDate(occurredOn) ||
         !['income', 'expense', 'savings'].includes(type)
       ) {
         return Response.json(
-          { error: 'Please enter a valid description, amount, and transaction type.' },
+          { error: 'Please enter a valid description, amount, date, and transaction type.' },
           { status: 400 },
         );
       }
@@ -366,12 +367,12 @@ export async function POST(request: Request) {
       const description = String(body.description ?? '').trim();
       const category = String(body.category ?? '').trim();
       const type = String(body.type ?? 'expense');
-      const occurredOn = String(body.occurredOn ?? '');
+      const occurredOn = String(body.occurredOn ?? '').trim();
       const account = String(body.account ?? '').trim();
       const paymentMethod = String(body.paymentMethod ?? '').trim();
       const note = String(body.note ?? '');
       const amount = Number(body.amount);
-      if (!id || !description || !category || !occurredOn || !account || !paymentMethod || !['income', 'expense', 'savings'].includes(type) || !Number.isFinite(amount) || amount <= 0) return Response.json({ error: 'Please enter valid transaction details.' }, { status: 400 });
+      if (!id || !description || !category || !validDate(occurredOn) || !account || !paymentMethod || !['income', 'expense', 'savings'].includes(type) || !Number.isFinite(amount) || amount <= 0) return Response.json({ error: 'Please enter valid transaction details.' }, { status: 400 });
       await db.prepare('UPDATE student_transactions SET description = ?, category = ?, amount_paise = ?, type = ?, occurred_on = ?, account = ?, payment_method = ?, note = ? WHERE id = ? AND user_id = ?').bind(description, category, Math.round(amount * 100), type, occurredOn, account, paymentMethod, note, id, user.userId).run();
       return Response.json({ ok: true });
     }
@@ -397,9 +398,9 @@ export async function POST(request: Request) {
     if (action === 'goalCreate') {
       const name = String(body.name ?? '').trim();
       const target = Number(body.target);
-      const deadline = String(body.deadline ?? '');
+      const deadline = String(body.deadline ?? '').trim();
       const kind = String(body.kind ?? 'Wishlist').trim() || 'Wishlist';
-      if (!name || !Number.isFinite(target) || target <= 0 || !deadline) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
+      if (!name || !Number.isFinite(target) || target <= 0 || !validDate(deadline)) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
       await db.prepare('INSERT INTO student_goals (id, user_id, name, target_paise, current_paise, deadline, kind) VALUES (?, ?, ?, ?, 0, ?, ?)').bind(`${user.userId}:${crypto.randomUUID()}`, user.userId, name, Math.round(target * 100), deadline, kind).run();
       return Response.json({ ok: true });
     }
@@ -413,9 +414,9 @@ export async function POST(request: Request) {
       const id = String(body.id ?? '');
       const name = String(body.name ?? '').trim();
       const target = Number(body.target);
-      const deadline = String(body.deadline ?? '');
+      const deadline = String(body.deadline ?? '').trim();
       const kind = String(body.kind ?? 'Wishlist').trim() || 'Wishlist';
-      if (!id || !name || !Number.isFinite(target) || target <= 0 || !deadline) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
+      if (!id || !name || !Number.isFinite(target) || target <= 0 || !validDate(deadline)) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
       await db.prepare('UPDATE student_goals SET name = ?, target_paise = ?, deadline = ?, kind = ? WHERE id = ? AND user_id = ?').bind(name, Math.round(target * 100), deadline, kind, id, user.userId).run();
       return Response.json({ ok: true });
     }
