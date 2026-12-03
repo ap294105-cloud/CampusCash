@@ -197,14 +197,22 @@ function normalizeRows(rows: D1Row[]) {
   );
 }
 
+async function ensureActiveAccess(userId: string): Promise<Response | null> {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS admin_account_controls (user_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT \'active\', role TEXT NOT NULL DEFAULT \'student\', updated_at TEXT NOT NULL)').run();
+  const access = await env.DB.prepare('SELECT status FROM admin_account_controls WHERE user_id = ?').bind(userId).first<{ status: string }>();
+  if (access?.status === 'suspended' || access?.status === 'deactivated') {
+    return Response.json({ error: `This account is ${access.status}. Contact your campus administrator.` }, { status: 403 });
+  }
+  return null;
+}
+
 export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user) {
     return Response.json({ error: 'Authentication required.' }, { status: 401 });
   }
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS admin_account_controls (user_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT \'active\', role TEXT NOT NULL DEFAULT \'student\', updated_at TEXT NOT NULL)').run();
-  const access = await env.DB.prepare('SELECT status FROM admin_account_controls WHERE user_id = ?').bind(user.userId).first<{ status: string }>();
-  if (access?.status === 'suspended' || access?.status === 'deactivated') return Response.json({ error: `This account is ${access.status}. Contact your campus administrator.` }, { status: 403 });
+  const blocked = await ensureActiveAccess(user.userId);
+  if (blocked) return blocked;
 
   try {
     await ensureStudentWorkspace(user);
@@ -270,9 +278,8 @@ export async function POST(request: Request) {
   if (!user) {
     return Response.json({ error: 'Authentication required.' }, { status: 401 });
   }
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS admin_account_controls (user_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT \'active\', role TEXT NOT NULL DEFAULT \'student\', updated_at TEXT NOT NULL)').run();
-  const access = await env.DB.prepare('SELECT status FROM admin_account_controls WHERE user_id = ?').bind(user.userId).first<{ status: string }>();
-  if (access?.status === 'suspended' || access?.status === 'deactivated') return Response.json({ error: `This account is ${access.status}. Contact your campus administrator.` }, { status: 403 });
+  const blocked = await ensureActiveAccess(user.userId);
+  if (blocked) return blocked;
 
   try {
     await ensureStudentWorkspace(user);
@@ -381,7 +388,8 @@ export async function POST(request: Request) {
       const note = String(body.note ?? '');
       const amountPaise = toPaise(body.amount, 1);
       if (!id || !description || !category || !validDate(occurredOn) || !account || !paymentMethod || !['income', 'expense', 'savings'].includes(type) || amountPaise === null) return Response.json({ error: 'Please enter valid transaction details.' }, { status: 400 });
-      await db.prepare('UPDATE student_transactions SET description = ?, category = ?, amount_paise = ?, type = ?, occurred_on = ?, account = ?, payment_method = ?, note = ? WHERE id = ? AND user_id = ?').bind(description, category, amountPaise, type, occurredOn, account, paymentMethod, note, id, user.userId).run();
+      const result = await db.prepare('UPDATE student_transactions SET description = ?, category = ?, amount_paise = ?, type = ?, occurred_on = ?, account = ?, payment_method = ?, note = ? WHERE id = ? AND user_id = ?').bind(description, category, amountPaise, type, occurredOn, account, paymentMethod, note, id, user.userId).run();
+      if (!result.meta.changes) return Response.json({ error: 'Transaction not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
@@ -394,12 +402,13 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      await db
+      const result = await db
         .prepare(`UPDATE student_goals
           SET current_paise = MIN(target_paise, current_paise + ?)
           WHERE id = ? AND user_id = ?`)
         .bind(amountPaise, goalId, user.userId)
         .run();
+      if (!result.meta.changes) return Response.json({ error: 'Goal not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
@@ -425,7 +434,8 @@ export async function POST(request: Request) {
       const deadline = String(body.deadline ?? '').trim();
       const kind = String(body.kind ?? 'Wishlist').trim() || 'Wishlist';
       if (!id || !name || targetPaise === null || !validDate(deadline)) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
-      await db.prepare('UPDATE student_goals SET name = ?, target_paise = ?, deadline = ?, kind = ? WHERE id = ? AND user_id = ?').bind(name, targetPaise, deadline, kind, id, user.userId).run();
+      const result = await db.prepare('UPDATE student_goals SET name = ?, target_paise = ?, deadline = ?, kind = ? WHERE id = ? AND user_id = ?').bind(name, targetPaise, deadline, kind, id, user.userId).run();
+      if (!result.meta.changes) return Response.json({ error: 'Goal not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
@@ -444,7 +454,8 @@ export async function POST(request: Request) {
       const balancePaise = toPaise(body.balance ?? 0, 0);
       if (!id || !name || balancePaise === null) return Response.json({ error: 'Please enter a valid account.' }, { status: 400 });
       const type = String(body.type ?? 'Other').trim() || 'Other';
-      await db.prepare('UPDATE student_accounts SET name = ?, type = ?, balance_paise = ? WHERE id = ? AND user_id = ?').bind(name, type, balancePaise, id, user.userId).run();
+      const result = await db.prepare('UPDATE student_accounts SET name = ?, type = ?, balance_paise = ? WHERE id = ? AND user_id = ?').bind(name, type, balancePaise, id, user.userId).run();
+      if (!result.meta.changes) return Response.json({ error: 'Account not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
@@ -496,6 +507,8 @@ export async function DELETE(request: Request) {
   if (!user) {
     return Response.json({ error: 'Authentication required.' }, { status: 401 });
   }
+  const blocked = await ensureActiveAccess(user.userId);
+  if (blocked) return blocked;
 
   try {
     await ensureStudentWorkspace(user);
@@ -503,11 +516,14 @@ export async function DELETE(request: Request) {
     if (!id) {
       return Response.json({ error: 'Transaction id is required.' }, { status: 400 });
     }
-    await env.DB.prepare('INSERT INTO audit_logs (id, actor_email, action, target, created_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), user.email, 'deleteTransaction', id, new Date().toISOString()).run();
-    await env.DB
+    const result = await env.DB
       .prepare('DELETE FROM student_transactions WHERE id = ? AND user_id = ?')
       .bind(id, user.userId)
       .run();
+    if (!result.meta.changes) {
+      return Response.json({ error: 'Transaction not found.' }, { status: 404 });
+    }
+    await env.DB.prepare('INSERT INTO audit_logs (id, actor_email, action, target, created_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), user.email, 'deleteTransaction', id, new Date().toISOString()).run();
     return Response.json({ ok: true });
   } catch (error) {
     return Response.json(
