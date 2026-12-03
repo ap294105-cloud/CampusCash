@@ -281,12 +281,40 @@ export async function POST(request: Request) {
   const blocked = await ensureActiveAccess(user.userId);
   if (blocked) return blocked;
 
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return Response.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return Response.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+  }
+
   try {
     await ensureStudentWorkspace(user);
-    const body = (await request.json()) as Record<string, unknown>;
     const action = String(body.action ?? 'transaction');
     const db = env.DB;
-    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, created_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), user.email, action, 'finance_workspace', new Date().toISOString()).run();
+    const response = await handleFinanceAction(db, user, action, body);
+    if (response.ok) {
+      await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, created_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), user.email, action, 'finance_workspace', new Date().toISOString()).run();
+    }
+    return response;
+  } catch (error) {
+    return Response.json(
+      { error: error instanceof Error ? error.message : 'Unable to save finance data.' },
+      { status: 500 },
+    );
+  }
+}
+
+async function handleFinanceAction(
+  db: D1Database,
+  user: ChatGPTUser,
+  action: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
 
     if (action === 'transaction') {
       const description = String(body.description ?? '').trim();
@@ -483,23 +511,19 @@ export async function POST(request: Request) {
     }
 
     if (action === 'deleteMyData') {
-      await db.prepare('DELETE FROM student_planner_items WHERE user_id = ?').bind(user.userId).run();
+      await db.prepare('CREATE TABLE IF NOT EXISTS student_planner_items (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL)').run();
       await db.batch([
+        db.prepare('DELETE FROM student_planner_items WHERE user_id = ?').bind(user.userId),
         db.prepare('DELETE FROM student_transactions WHERE user_id = ?').bind(user.userId),
         db.prepare('DELETE FROM student_budgets WHERE user_id = ?').bind(user.userId),
         db.prepare('DELETE FROM student_goals WHERE user_id = ?').bind(user.userId),
         db.prepare('DELETE FROM student_accounts WHERE user_id = ?').bind(user.userId),
+        db.prepare('DELETE FROM student_fee_settings WHERE user_id = ?').bind(user.userId),
       ]);
       return Response.json({ ok: true });
     }
 
     return Response.json({ error: 'Unknown action.' }, { status: 400 });
-  } catch (error) {
-    return Response.json(
-      { error: error instanceof Error ? error.message : 'Unable to save finance data.' },
-      { status: 500 },
-    );
-  }
 }
 
 export async function DELETE(request: Request) {
