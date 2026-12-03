@@ -385,7 +385,7 @@ export default function Home() {
       case 'budgets':
         return <BudgetsView budgets={data.budgets} transactions={monthTransactions} onSave={(category, monthlyLimit) => postAction({ action: 'budget', category, monthlyLimit }, 'Monthly budget updated.')} onDelete={(category) => postAction({ action: 'deleteBudget', category }, 'Budget envelope deleted.')} saving={saving} />;
       case 'toolkit':
-        return <ToolkitView data={data} transactions={monthTransactions} totals={totals} onNavigate={setActiveView} onImportRows={(rows) => postAction({ action: 'bulkTransactions', rows }, 'CSV transactions imported. Duplicate rows were skipped.')} onAddReceipt={(receipt) => postAction({ action: 'transaction', ...receipt }, 'Receipt added as a transaction.')} />;
+        return <ToolkitView data={data} transactions={monthTransactions} totals={totals} month={selectedMonth} onNavigate={setActiveView} onImportRows={(rows) => postAction({ action: 'bulkTransactions', rows }, 'CSV transactions imported. Duplicate rows were skipped.')} onAddReceipt={(receipt) => postAction({ action: 'transaction', ...receipt }, 'Receipt added as a transaction.')} />;
       case 'goals':
         return <><p className="mb-4 text-sm text-[#b3cbbf]">Your 3D savings model comes together as your combined goals approach completion.</p><GoalsView goals={data.goals} onContribute={(goalId, amount) => postAction({ action: 'goalContribution', goalId, amount }, 'Contribution added to your goal.')} onCreate={(name, target, deadline, kind) => postAction({ action: 'goalCreate', name, target, deadline, kind }, 'Savings goal created.')} onEdit={(id, name, target, deadline, kind) => postAction({ action: 'goalUpdate', id, name, target, deadline, kind }, 'Savings goal updated.')} onDelete={(goalId) => postAction({ action: 'deleteGoal', goalId }, 'Savings goal deleted.')} saving={saving} /></>;
       case 'accounts':
@@ -697,7 +697,7 @@ type ToolkitTotals = { income: number; expenses: number; savings: number; budget
 type ImportRow = { description: string; amount: number; occurredOn: string; type: TransactionType; category: string; account?: string; paymentMethod?: string };
 type ReceiptDraft = { description: string; amount: number; occurredOn: string; category: string };
 
-function ToolkitView({ data, transactions, totals, onNavigate, onImportRows, onAddReceipt }: { data: FinanceData; transactions: Transaction[]; totals: ToolkitTotals; onNavigate: (view: View) => void; onImportRows: (rows: ImportRow[]) => Promise<boolean | undefined>; onAddReceipt: (receipt: ReceiptDraft) => void }) {
+function ToolkitView({ data, transactions, totals, month, onNavigate, onImportRows, onAddReceipt }: { data: FinanceData; transactions: Transaction[]; totals: ToolkitTotals; month: string; onNavigate: (view: View) => void; onImportRows: (rows: ImportRow[]) => Promise<boolean | undefined>; onAddReceipt: (receipt: ReceiptDraft) => void }) {
   const [assistantPrompt, setAssistantPrompt] = useState('pace');
   const [splitTotal, setSplitTotal] = useState(1200);
   const [splitPeople, setSplitPeople] = useState(4);
@@ -712,10 +712,10 @@ function ToolkitView({ data, transactions, totals, onNavigate, onImportRows, onA
   const [receiptName, setReceiptName] = useState('');
 
   const expenseRows = transactions.filter((item) => item.type === 'expense');
-  const latestDay = Number(today.slice(-2));
+  const latestDay = month === currentMonth ? Number(today.slice(-2)) : month < currentMonth ? new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate() : 1;
   const dailyPace = toRupees(totals.expenses) / latestDay;
   const runwayDays = dailyPace > 0 ? Math.max(0, Math.floor(toRupees(totals.balance) / dailyPace)) : null;
-  const runwayDate = runwayDays === null ? null : new Date(2026, 8, latestDay + runwayDays);
+  const runwayDate = runwayDays === null ? null : new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, latestDay + runwayDays);
   const roundUps = expenseRows.reduce((sum, item) => {
     const rupees = toRupees(item.amountPaise);
     return sum + ((10 - (rupees % 10)) % 10);
