@@ -126,8 +126,7 @@ const categories = [
   'Food', 'Travel', 'College fees', 'Hostel', 'Technology', 'AI / ML Learning',
   'Personal', 'Subscriptions', 'Savings', 'Scholarships', 'Allowance', 'Freelance',
 ];
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-const currentMonth = today.slice(0, 7);
+const getKolkataToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
 const navItems: { key: View; label: string; icon: typeof LayoutDashboard }[] = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -220,7 +219,8 @@ const emptyFinanceData: FinanceData = {
 export default function Home() {
   const [data, setData] = useState<FinanceData>(emptyFinanceData);
   const [activeView, setActiveView] = useState<View>('overview');
-  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
+  const [liveToday, setLiveToday] = useState(getKolkataToday);
+  const [selectedMonth, setSelectedMonth] = useState(() => getKolkataToday().slice(0, 7));
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -260,11 +260,20 @@ export default function Home() {
   }, [message]);
 
   useEffect(() => {
-    const refreshMonth = () => {
-      const liveMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7);
-      setSelectedMonth((previous) => previous === currentMonth ? liveMonth : previous);
+    const refreshDate = () => {
+      const nextToday = getKolkataToday();
+      setLiveToday((previousToday) => {
+        if (previousToday !== nextToday) {
+          const previousMonth = previousToday.slice(0, 7);
+          const nextMonth = nextToday.slice(0, 7);
+          if (previousMonth !== nextMonth) {
+            setSelectedMonth((previousSelected) => previousSelected === previousMonth ? nextMonth : previousSelected);
+          }
+        }
+        return nextToday;
+      });
     };
-    const timer = window.setInterval(refreshMonth, 60_000);
+    const timer = window.setInterval(refreshDate, 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -274,13 +283,13 @@ export default function Home() {
   );
 
   const availableMonths = useMemo(() => {
-    const liveYear = Number(currentMonth.slice(0, 4));
+    const liveYear = Number(liveToday.slice(0, 4));
     const years = new Set([
       ...Array.from({ length: 5 }, (_, index) => String(liveYear - 2 + index)),
       ...data.transactions.map((item) => item.occurredOn.slice(0, 4)),
     ]);
     return [...years].sort().reverse().flatMap((year) => Array.from({ length: 12 }, (_, index) => `${year}-${String(12 - index).padStart(2, '0')}`));
-  }, [data.transactions]);
+  }, [data.transactions, liveToday]);
 
   const totals = useMemo(() => {
     const sum = (type: TransactionType) => monthTransactions.filter((item) => item.type === type).reduce((total, item) => total + item.amountPaise, 0);
@@ -509,7 +518,7 @@ function TransactionDialog({ onSubmit, saving }: { onSubmit: (event: FormEvent<H
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label className="grid gap-1.5 text-sm font-medium">Category<Input name="category" list="category-options" defaultValue="Food" required placeholder="Food or a custom category" className="h-10" /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Date<Input name="occurredOn" type="date" defaultValue={today} required className="h-10" /></label>
+          <label className="grid gap-1.5 text-sm font-medium">Date<Input name="occurredOn" type="date" defaultValue={getKolkataToday()} required className="h-10" /></label>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label className="grid gap-1.5 text-sm font-medium">Account<Input name="account" list="account-options" defaultValue="UPI wallet" required className="h-10" /></label>
@@ -537,7 +546,9 @@ function Overview({ data, transactions, totals, month, onNavigate }: { data: Fin
   const unplannedSpend = Object.entries(expenseByCategory).filter(([category]) => !data.budgets.some((budget) => budget.category === category)).reduce((sum, [, amount]) => sum + amount, 0);
   const categoryData = spending.filter((item) => item.spent > 0).slice(0, 5).map((item) => ({ name: item.category, value: toRupees(item.spent) }));
   const pieColors = ['#173e36', '#e7bb79', '#5d67b2', '#77a697', '#d56d4f'];
-  const latestDay = month === currentMonth ? Number(today.slice(-2)) : month < currentMonth ? new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate() : 1;
+  const liveToday = getKolkataToday();
+  const liveMonth = liveToday.slice(0, 7);
+  const latestDay = month === liveMonth ? Number(liveToday.slice(-2)) : month < liveMonth ? new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate() : 1;
   const daysInMonth = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
   const dailyPace = toRupees(totals.expenses) / latestDay;
   const safeDailySpend = Math.max(0, toRupees(totals.budget - totals.expenses) / Math.max(1, daysInMonth - latestDay + 1));
@@ -651,8 +662,8 @@ function GoalsView({ goals, onContribute, onCreate, onEdit, onDelete, saving }: 
   const iconMap = { Safety: ShieldCheck, Technology: Laptop, Learning: GraduationCap };
   const [createOpen, setCreateOpen] = useState(false);
   const [contribGoalId, setContribGoalId] = useState<string | null>(null);
-  const createGoal = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = event.currentTarget; const values = new FormData(form); if (await onCreate(String(values.get('name') ?? ''), Number(values.get('target') ?? 0), String(values.get('deadline') ?? today), String(values.get('kind') ?? 'Wishlist'))) { form.reset(); setCreateOpen(false); } };
-  return <><div className="mb-5 flex justify-end"><Dialog open={createOpen} onOpenChange={setCreateOpen}><DialogTrigger render={<Button className="bg-[#183f32]"><Plus />Add savings goal</Button>} /><DialogContent className="max-w-sm rounded-3xl"><DialogHeader><DialogTitle>Create savings goal</DialogTitle><DialogDescription>Set a target and deadline for anything you want to fund.</DialogDescription></DialogHeader><form onSubmit={createGoal} className="grid gap-4"><label className="grid gap-1.5 text-sm font-medium">Goal name<Input name="name" required placeholder="Emergency fund" className="h-10" /></label><label className="grid gap-1.5 text-sm font-medium">Target amount (₹)<Input name="target" required min="1" type="number" placeholder="10000" className="h-10" /></label><label className="grid gap-1.5 text-sm font-medium">Deadline<Input name="deadline" required type="date" defaultValue={today} className="h-10" /></label><label className="grid gap-1.5 text-sm font-medium">Type<NativeSelect name="kind" defaultValue="Wishlist"><NativeSelectOption value="Wishlist">Wishlist</NativeSelectOption><NativeSelectOption value="Safety">Safety</NativeSelectOption><NativeSelectOption value="Technology">Technology</NativeSelectOption><NativeSelectOption value="Learning">Learning</NativeSelectOption></NativeSelect></label><DialogFooter><Button type="submit" disabled={saving} className="bg-[#183f32]">{saving && <Loader2 className="animate-spin" />}Create goal</Button></DialogFooter></form></DialogContent></Dialog></div><div className="grid gap-5 lg:grid-cols-3">{goals.map((goal) => {
+  const createGoal = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = event.currentTarget; const values = new FormData(form); if (await onCreate(String(values.get('name') ?? ''), Number(values.get('target') ?? 0), String(values.get('deadline') ?? getKolkataToday()), String(values.get('kind') ?? 'Wishlist'))) { form.reset(); setCreateOpen(false); } };
+  return <><div className="mb-5 flex justify-end"><Dialog open={createOpen} onOpenChange={setCreateOpen}><DialogTrigger render={<Button className="bg-[#183f32]"><Plus />Add savings goal</Button>} /><DialogContent className="max-w-sm rounded-3xl"><DialogHeader><DialogTitle>Create savings goal</DialogTitle><DialogDescription>Set a target and deadline for anything you want to fund.</DialogDescription></DialogHeader><form onSubmit={createGoal} className="grid gap-4"><label className="grid gap-1.5 text-sm font-medium">Goal name<Input name="name" required placeholder="Emergency fund" className="h-10" /></label><label className="grid gap-1.5 text-sm font-medium">Target amount (₹)<Input name="target" required min="1" type="number" placeholder="10000" className="h-10" /></label><label className="grid gap-1.5 text-sm font-medium">Deadline<Input name="deadline" required type="date" defaultValue={getKolkataToday()} className="h-10" /></label><label className="grid gap-1.5 text-sm font-medium">Type<NativeSelect name="kind" defaultValue="Wishlist"><NativeSelectOption value="Wishlist">Wishlist</NativeSelectOption><NativeSelectOption value="Safety">Safety</NativeSelectOption><NativeSelectOption value="Technology">Technology</NativeSelectOption><NativeSelectOption value="Learning">Learning</NativeSelectOption></NativeSelect></label><DialogFooter><Button type="submit" disabled={saving} className="bg-[#183f32]">{saving && <Loader2 className="animate-spin" />}Create goal</Button></DialogFooter></form></DialogContent></Dialog></div><div className="grid gap-5 lg:grid-cols-3">{goals.map((goal) => {
     const percent = goalPercent(goal);
     const Icon = iconMap[goal.kind as keyof typeof iconMap] ?? Target;
     return <Panel key={goal.id} title={goal.name} subtitle={`${goal.kind} • target by ${new Date(`${goal.deadline}T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`} action={<div className="flex items-center gap-1"><div className="grid size-10 place-items-center rounded-xl bg-[#122b24] text-[#ecf4ed]"><Icon className="size-5" /></div><Button variant="ghost" size="icon-sm" aria-label={`Edit ${goal.name}`} className="text-[#ecf4ed]" onClick={() => { const name = window.prompt('Goal name', goal.name); if (!name) return; const target = window.prompt('Target amount in rupees', String(toRupees(goal.targetPaise))); if (target === null) return; const deadline = window.prompt('Deadline (YYYY-MM-DD)', goal.deadline); if (deadline === null) return; const kind = window.prompt('Goal type', goal.kind); if (kind === null) return; onEdit(goal.id, name, Number(target), deadline, kind); }}><Pencil /></Button><Button variant="ghost" size="icon-sm" aria-label={`Delete ${goal.name}`} className="text-[#f2a69a]" onClick={() => onDelete(goal.id)}><Trash2 /></Button></div>}><div className="mt-7"><div className="flex items-end justify-between"><p className="text-3xl font-semibold tracking-tight">{formatMoney(goal.currentPaise)}</p><span className="text-sm font-semibold text-[#ecf4ed]">{percent}%</span></div><p className="mt-1 text-sm text-[#a2bcb0]">of {formatMoney(goal.targetPaise)}</p><Progress value={percent} className="mt-5"><ProgressTrack className="h-2"><ProgressIndicator className="bg-[#183f32]" /></ProgressTrack></Progress><div className="mt-5 flex items-center justify-between rounded-xl bg-[#122b24] p-3 text-sm"><span className="text-[#a2bcb0]">Left to save</span><strong>{formatMoney(Math.max(0, goal.targetPaise - goal.currentPaise))}</strong></div><Dialog open={contribGoalId === goal.id} onOpenChange={(open) => setContribGoalId(open ? goal.id : null)}><DialogTrigger render={<Button className="mt-4 h-10 w-full bg-[#183f32]" />}><Plus />Add contribution</DialogTrigger><DialogContent className="max-w-sm rounded-3xl"><DialogHeader><DialogTitle>Add to {goal.name}</DialogTitle><DialogDescription>Record a transfer toward this goal.</DialogDescription></DialogHeader><form onSubmit={async (event) => { event.preventDefault(); const form = event.currentTarget; const amount = Number(new FormData(form).get('amount')); if (await onContribute(goal.id, amount)) { form.reset(); setContribGoalId(null); } }} className="grid gap-4"><label className="grid gap-1.5 text-sm font-medium">Contribution amount<Input name="amount" type="number" required min="1" placeholder="₹ 1,000" className="h-10" /></label><DialogFooter><Button disabled={saving} className="bg-[#183f32]" type="submit">{saving && <Loader2 className="animate-spin" />}Save contribution</Button></DialogFooter></form></DialogContent></Dialog></div></Panel>;
@@ -667,11 +678,12 @@ function AccountsView({ accounts, transactions, onCreate, onEdit, onDelete }: { 
 }
 
 function CollegeView({ transactions, feeSettings, onMarkPaid, onMarkDue }: { transactions: Transaction[]; feeSettings: FeeSettings; onMarkPaid: (label: string, amount: number, date: string, category: string) => void; onMarkDue: (id: string) => void }) {
+  const year = getKolkataToday().slice(0, 4);
   const feeItems = [
-    { label: 'Semester 1 tuition', term: 'Spring semester', due: `${today.slice(0, 4)}-01-15`, amount: feeSettings.semesterOnePaise / 100, category: 'College fees', icon: GraduationCap },
-    { label: 'Semester 2 tuition', term: 'Autumn semester', due: `${today.slice(0, 4)}-07-15`, amount: feeSettings.semesterTwoPaise / 100, category: 'College fees', icon: GraduationCap },
-    { label: 'Semester exam & lab forms', term: 'Current semester', due: `${today.slice(0, 4)}-11-05`, amount: feeSettings.examLabPaise / 100, category: 'College fees', icon: BookOpen },
-    { label: 'Hostel fee', term: `${today.slice(0, 4)}–${String(Number(today.slice(0, 4)) + 1)} academic year`, due: `${today.slice(0, 4)}-06-01`, amount: feeSettings.hostelYearlyPaise / 100, category: 'Hostel', icon: Landmark },
+    { label: 'Semester 1 tuition', term: 'Spring semester', due: `${year}-01-15`, amount: feeSettings.semesterOnePaise / 100, category: 'College fees', icon: GraduationCap },
+    { label: 'Semester 2 tuition', term: 'Autumn semester', due: `${year}-07-15`, amount: feeSettings.semesterTwoPaise / 100, category: 'College fees', icon: GraduationCap },
+    { label: 'Semester exam & lab forms', term: 'Current semester', due: `${year}-11-05`, amount: feeSettings.examLabPaise / 100, category: 'College fees', icon: BookOpen },
+    { label: 'Hostel fee', term: `${year}–${String(Number(year) + 1)} academic year`, due: `${year}-06-01`, amount: feeSettings.hostelYearlyPaise / 100, category: 'Hostel', icon: Landmark },
   ];
   const payments = feeItems.map((item) => ({ ...item, payment: transactions.find((row) => row.description === item.label && row.category === item.category && row.type === 'expense' && row.note === 'College fee planner') }));
   const planning = [
@@ -719,7 +731,9 @@ function ToolkitView({ data, transactions, totals, month, onNavigate, onImportRo
   const [receiptName, setReceiptName] = useState('');
 
   const expenseRows = transactions.filter((item) => item.type === 'expense');
-  const latestDay = month === currentMonth ? Number(today.slice(-2)) : month < currentMonth ? new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate() : 1;
+  const liveToday = getKolkataToday();
+  const liveMonth = liveToday.slice(0, 7);
+  const latestDay = month === liveMonth ? Number(liveToday.slice(-2)) : month < liveMonth ? new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate() : 1;
   const dailyPace = toRupees(totals.expenses) / latestDay;
   const runwayDays = dailyPace > 0 ? Math.max(0, Math.floor(toRupees(totals.balance) / dailyPace)) : null;
   const runwayDate = runwayDays === null ? null : new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, latestDay + runwayDays);
@@ -819,7 +833,7 @@ function ReceiptScannerCard({ receiptName, setReceiptName, onAdd }: { receiptNam
     const amount = Number((amountMatch?.[1] ?? '0').replaceAll(',', '')) || 0;
     const dateMatch = raw.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     const candidateDate = dateMatch ? `${dateMatch[1]}-${dateMatch[2].padStart(2, '0')}-${dateMatch[3].padStart(2, '0')}` : '';
-    const occurredOn = validDate(candidateDate) ? candidateDate : today;
+    const occurredOn = validDate(candidateDate) ? candidateDate : getKolkataToday();
     const lower = raw.toLowerCase();
     const category = /restaurant|cafe|food|canteen|mess|grocery/.test(lower) ? 'Food' : /uber|ola|metro|bus|transport|fuel/.test(lower) ? 'Travel' : /hostel|rent/.test(lower) ? 'Hostel' : /college|university|exam|tuition/.test(lower) ? 'College fees' : 'Personal';
     return { description: lines[0]?.slice(0, 80) || 'Receipt purchase', amount, occurredOn, category };
