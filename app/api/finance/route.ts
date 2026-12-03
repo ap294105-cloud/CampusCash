@@ -5,6 +5,16 @@ import { getChatGPTUser, type ChatGPTUser } from '@/app/chatgpt-auth';
 
 type D1Row = Record<string, string | number | null>;
 
+const MAX_PAISE = 10_000_000_000;
+
+function toPaise(value: unknown, minPaise = 1): number | null {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return null;
+  const paise = Math.round(num * 100);
+  if (!Number.isSafeInteger(paise) || paise < minPaise || paise > MAX_PAISE) return null;
+  return paise;
+}
+
 const schemaStatements = [
   `CREATE TABLE IF NOT EXISTS student_profiles (
     user_id TEXT PRIMARY KEY,
@@ -280,11 +290,10 @@ export async function POST(request: Request) {
       ).trim();
       const account = String(body.account ?? 'UPI wallet');
       const paymentMethod = String(body.paymentMethod ?? 'UPI');
-      const amount = Number(body.amount);
+      const amountPaise = toPaise(body.amount, 1);
       if (
         !description ||
-        !Number.isFinite(amount) ||
-        amount <= 0 ||
+        amountPaise === null ||
         !validDate(occurredOn) ||
         !['income', 'expense', 'savings'].includes(type)
       ) {
@@ -302,7 +311,7 @@ export async function POST(request: Request) {
           id,
           user.userId,
           description,
-          Math.round(amount * 100),
+          amountPaise,
           type,
           category,
           occurredOn,
@@ -323,12 +332,11 @@ export async function POST(request: Request) {
       const statements = rows.flatMap((row) => {
         const item = row as Record<string, unknown>;
         const description = String(item.description ?? '').trim();
-        const amount = Number(item.amount);
+        const amountPaise = toPaise(item.amount, 1);
         const occurredOn = String(item.occurredOn ?? '').trim();
         const type = String(item.type ?? 'expense');
         const category = String(item.category ?? 'Personal').trim() || 'Personal';
-        if (!description || !Number.isFinite(amount) || amount <= 0 || !validDate(occurredOn) || !['income', 'expense', 'savings'].includes(type)) return [];
-        const amountPaise = Math.round(amount * 100);
+        if (!description || amountPaise === null || !validDate(occurredOn) || !['income', 'expense', 'savings'].includes(type)) return [];
         const key = JSON.stringify([description,amountPaise,occurredOn,type,String(item.account ?? 'Bank account')]);
         if (known.has(key)) return [];
         known.add(key);
@@ -340,8 +348,8 @@ export async function POST(request: Request) {
 
     if (action === 'budget') {
       const category = String(body.category ?? '').trim();
-      const monthlyLimit = Number(body.monthlyLimit);
-      if (!category || !Number.isFinite(monthlyLimit) || monthlyLimit < 0) {
+      const monthlyLimitPaise = toPaise(body.monthlyLimit, 0);
+      if (!category || monthlyLimitPaise === null) {
         return Response.json(
           { error: 'Please enter a valid category and monthly limit.' },
           { status: 400 },
@@ -352,7 +360,7 @@ export async function POST(request: Request) {
           VALUES (?, ?, ?)
           ON CONFLICT(user_id, category) DO UPDATE SET
             monthly_limit_paise = excluded.monthly_limit_paise`)
-        .bind(user.userId, category, Math.round(monthlyLimit * 100))
+        .bind(user.userId, category, monthlyLimitPaise)
         .run();
       return Response.json({ ok: true });
     }
@@ -371,16 +379,16 @@ export async function POST(request: Request) {
       const account = String(body.account ?? '').trim();
       const paymentMethod = String(body.paymentMethod ?? '').trim();
       const note = String(body.note ?? '');
-      const amount = Number(body.amount);
-      if (!id || !description || !category || !validDate(occurredOn) || !account || !paymentMethod || !['income', 'expense', 'savings'].includes(type) || !Number.isFinite(amount) || amount <= 0) return Response.json({ error: 'Please enter valid transaction details.' }, { status: 400 });
-      await db.prepare('UPDATE student_transactions SET description = ?, category = ?, amount_paise = ?, type = ?, occurred_on = ?, account = ?, payment_method = ?, note = ? WHERE id = ? AND user_id = ?').bind(description, category, Math.round(amount * 100), type, occurredOn, account, paymentMethod, note, id, user.userId).run();
+      const amountPaise = toPaise(body.amount, 1);
+      if (!id || !description || !category || !validDate(occurredOn) || !account || !paymentMethod || !['income', 'expense', 'savings'].includes(type) || amountPaise === null) return Response.json({ error: 'Please enter valid transaction details.' }, { status: 400 });
+      await db.prepare('UPDATE student_transactions SET description = ?, category = ?, amount_paise = ?, type = ?, occurred_on = ?, account = ?, payment_method = ?, note = ? WHERE id = ? AND user_id = ?').bind(description, category, amountPaise, type, occurredOn, account, paymentMethod, note, id, user.userId).run();
       return Response.json({ ok: true });
     }
 
     if (action === 'goalContribution') {
       const goalId = String(body.goalId ?? '');
-      const amount = Number(body.amount);
-      if (!goalId || !Number.isFinite(amount) || amount <= 0) {
+      const amountPaise = toPaise(body.amount, 1);
+      if (!goalId || amountPaise === null) {
         return Response.json(
           { error: 'Please enter a valid contribution.' },
           { status: 400 },
@@ -390,18 +398,18 @@ export async function POST(request: Request) {
         .prepare(`UPDATE student_goals
           SET current_paise = MIN(target_paise, current_paise + ?)
           WHERE id = ? AND user_id = ?`)
-        .bind(Math.round(amount * 100), goalId, user.userId)
+        .bind(amountPaise, goalId, user.userId)
         .run();
       return Response.json({ ok: true });
     }
 
     if (action === 'goalCreate') {
       const name = String(body.name ?? '').trim();
-      const target = Number(body.target);
+      const targetPaise = toPaise(body.target, 1);
       const deadline = String(body.deadline ?? '').trim();
       const kind = String(body.kind ?? 'Wishlist').trim() || 'Wishlist';
-      if (!name || !Number.isFinite(target) || target <= 0 || !validDate(deadline)) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
-      await db.prepare('INSERT INTO student_goals (id, user_id, name, target_paise, current_paise, deadline, kind) VALUES (?, ?, ?, ?, 0, ?, ?)').bind(`${user.userId}:${crypto.randomUUID()}`, user.userId, name, Math.round(target * 100), deadline, kind).run();
+      if (!name || targetPaise === null || !validDate(deadline)) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
+      await db.prepare('INSERT INTO student_goals (id, user_id, name, target_paise, current_paise, deadline, kind) VALUES (?, ?, ?, ?, 0, ?, ?)').bind(`${user.userId}:${crypto.randomUUID()}`, user.userId, name, targetPaise, deadline, kind).run();
       return Response.json({ ok: true });
     }
 
@@ -413,30 +421,30 @@ export async function POST(request: Request) {
     if (action === 'goalUpdate') {
       const id = String(body.id ?? '');
       const name = String(body.name ?? '').trim();
-      const target = Number(body.target);
+      const targetPaise = toPaise(body.target, 1);
       const deadline = String(body.deadline ?? '').trim();
       const kind = String(body.kind ?? 'Wishlist').trim() || 'Wishlist';
-      if (!id || !name || !Number.isFinite(target) || target <= 0 || !validDate(deadline)) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
-      await db.prepare('UPDATE student_goals SET name = ?, target_paise = ?, deadline = ?, kind = ? WHERE id = ? AND user_id = ?').bind(name, Math.round(target * 100), deadline, kind, id, user.userId).run();
+      if (!id || !name || targetPaise === null || !validDate(deadline)) return Response.json({ error: 'Please enter a valid goal.' }, { status: 400 });
+      await db.prepare('UPDATE student_goals SET name = ?, target_paise = ?, deadline = ?, kind = ? WHERE id = ? AND user_id = ?').bind(name, targetPaise, deadline, kind, id, user.userId).run();
       return Response.json({ ok: true });
     }
 
     if (action === 'accountCreate') {
       const name = String(body.name ?? '').trim();
       const type = String(body.type ?? 'Other').trim() || 'Other';
-      const balance = Number(body.balance ?? 0);
-      if (!name || !Number.isFinite(balance) || balance < 0) return Response.json({ error: 'Please enter a valid account.' }, { status: 400 });
-      await db.prepare('INSERT INTO student_accounts (id, user_id, name, type, balance_paise) VALUES (?, ?, ?, ?, ?)').bind(`${user.userId}:${crypto.randomUUID()}`, user.userId, name, type, Math.round(balance * 100)).run();
+      const balancePaise = toPaise(body.balance ?? 0, 0);
+      if (!name || balancePaise === null) return Response.json({ error: 'Please enter a valid account.' }, { status: 400 });
+      await db.prepare('INSERT INTO student_accounts (id, user_id, name, type, balance_paise) VALUES (?, ?, ?, ?, ?)').bind(`${user.userId}:${crypto.randomUUID()}`, user.userId, name, type, balancePaise).run();
       return Response.json({ ok: true });
     }
 
     if (action === 'accountUpdate') {
       const id = String(body.id ?? '');
       const name = String(body.name ?? '').trim();
-      const balance = Number(body.balance ?? 0);
-      if (!id || !name || !Number.isFinite(balance) || balance < 0) return Response.json({ error: 'Please enter a valid account.' }, { status: 400 });
+      const balancePaise = toPaise(body.balance ?? 0, 0);
+      if (!id || !name || balancePaise === null) return Response.json({ error: 'Please enter a valid account.' }, { status: 400 });
       const type = String(body.type ?? 'Other').trim() || 'Other';
-      await db.prepare('UPDATE student_accounts SET name = ?, type = ?, balance_paise = ? WHERE id = ? AND user_id = ?').bind(name, type, Math.round(balance * 100), id, user.userId).run();
+      await db.prepare('UPDATE student_accounts SET name = ?, type = ?, balance_paise = ? WHERE id = ? AND user_id = ?').bind(name, type, balancePaise, id, user.userId).run();
       return Response.json({ ok: true });
     }
 
@@ -446,12 +454,12 @@ export async function POST(request: Request) {
     }
 
     if (action === 'saveFeeSettings') {
-      const values = ['semesterOne', 'semesterTwo', 'examLab', 'hostelYearly'].map((key) => Number(body[key] ?? 0));
-      if (values.some((value) => !Number.isFinite(value) || value < 0)) return Response.json({ error: 'Fee values must be zero or more.' }, { status: 400 });
+      const values = ['semesterOne', 'semesterTwo', 'examLab', 'hostelYearly'].map((key) => toPaise(body[key] ?? 0, 0));
+      if (values.some((value) => value === null)) return Response.json({ error: 'Fee values must be valid amounts of zero or more.' }, { status: 400 });
       await db.prepare(`INSERT INTO student_fee_settings (user_id, semester_one_paise, semester_two_paise, exam_lab_paise, hostel_yearly_paise, updated_at)
         VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET semester_one_paise = excluded.semester_one_paise, semester_two_paise = excluded.semester_two_paise, exam_lab_paise = excluded.exam_lab_paise, hostel_yearly_paise = excluded.hostel_yearly_paise, updated_at = excluded.updated_at`)
-        .bind(user.userId, ...values.map((value) => Math.round(value * 100)), new Date().toISOString()).run();
+        .bind(user.userId, ...(values as number[]), new Date().toISOString()).run();
       return Response.json({ ok: true });
     }
 
