@@ -16,7 +16,7 @@ Netlify alias: <https://campus-cash-e4c38212.netlify.app>
 - Recurring bill reminders and roommate expense splitting
 - CSV bank-statement import with review and duplicate protection
 - Local receipt OCR and offline expense drafts
-- College fee planning, reports, and CSV exports
+- College fee planning, reports, CSV exports, and Excel workbook sync (`QUICK ENTRY` template)
 - Admin directory with provisioning, status controls, and role assignments
 - Audit search, compliance report export, retention policy, backup policy, and system health panels
 - Communication, developer, workspace, and infrastructure control panels
@@ -54,6 +54,7 @@ The project uses Vinext, React, Three.js, Tailwind CSS, Recharts, and Cloudflare
 - `app/api/admin/route.ts` — administrator controls and audit data
 - `components/spatial-backdrop.tsx` — animated 3D background scene
 - `components/campus-explorer.tsx` — interactive 3D navigation landmarks
+- `public/College_Student_Budget_and_Finance_Dashboard.xlsx` — Excel dashboard template populated by the workbook export
 - `public/3d/` — GLB models used by the scene
 - `db/` and `drizzle/` — database schema and migrations
 
