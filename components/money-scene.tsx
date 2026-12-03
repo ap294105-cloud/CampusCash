@@ -80,7 +80,7 @@ export function MoneyScene({ balance, daily, savings, runway, month, onTransacti
         const ribbon = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: k % 2 ? '#52f7b9' : '#d69c4e', transparent: true, opacity: .16, blending: THREE.AdditiveBlending })); group.add(ribbon); ribbons.push(ribbon);
       }
       let pointerX = 0, pointerY = 0, intersecting = true, frame = 0, last = 0, t = 0;
-      const move = (e: PointerEvent) => { const rect = host.getBoundingClientRect(); pointerX = (e.clientX - rect.left) / rect.width - .5; pointerY = (e.clientY - rect.top) / rect.height - .5; };
+      const move = (e: PointerEvent) => { const rect = host.getBoundingClientRect(); if (!rect.width || !rect.height) return; pointerX = (e.clientX - rect.left) / rect.width - .5; pointerY = (e.clientY - rect.top) / rect.height - .5; };
       const resetPointer = () => { pointerX = pointerY = 0; };
       host.parentElement?.addEventListener('pointermove', move); host.parentElement?.addEventListener('pointerleave', resetPointer);
       const resize = () => { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); composer.setSize(w, h); const narrow = w < 680; group.position.set(narrow ? 0 : 1.8, narrow ? 1.45 : .2, 0); group.scale.setScalar(narrow ? .66 : .94); needsRender = true; };
