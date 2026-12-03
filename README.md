@@ -58,19 +58,28 @@ Run checks and maintenance scripts:
 - `npm run format` — format files with `oxfmt`
 - `npm run db:generate` — generate Drizzle SQLite/D1 migrations from `db/schema.ts`
 
-The project uses Vinext, React, Three.js, Tailwind CSS, Recharts, and Cloudflare Workers-compatible output. Persistent finance data is stored in the configured D1 database, and ChatGPT identity authentication protects private workspaces.
+The project uses Vinext, React, Three.js, Tailwind CSS, Recharts, and Cloudflare Workers-compatible output. Persistent finance data is stored in the configured D1 database (with Drizzle migrations in `drizzle/`), and ChatGPT identity authentication protects private workspaces.
+
+In local or proxied environments, `app/chatgpt-auth.ts` reads the authenticated identity from request headers (`oai-authenticated-user-id`, `oai-authenticated-user-email`, and optional percent-encoded UTF-8 `oai-authenticated-user-full-name` with `oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`). Requests without user ID and email headers redirect to `/signin-with-chatgpt` for pages or return `401` on API routes.
 
 ## Project structure
 
 - `app/page.tsx` — main dashboard and admin experience
+- `app/chatgpt-auth.ts` — ChatGPT identity header parser and sign-in/out helpers
+- `app/api/me/route.ts` — current authenticated user profile endpoint
 - `app/api/finance/route.ts` — authenticated finance operations
 - `app/api/planner/route.ts` — recurring bills and roommate split data
 - `app/api/admin/route.ts` — administrator controls and audit data
+- `components/student-upgrades.tsx` — daily allowance, quick expense, planner UI, and Excel export
+- `components/money-scene.tsx` — interactive Three.js hero money core scene
 - `components/spatial-backdrop.tsx` — animated 3D background scene
 - `components/campus-explorer.tsx` — interactive 3D navigation landmarks
+- `lib/student-planner.ts` — date validation, recurrence, split rounding, and CSV parser
+- `tests/student-planner.mjs` — unit and API route tests for planner logic
+- `public/sw.js` and `public/offline.html` — service worker and offline expense draft fallback
 - `public/College_Student_Budget_and_Finance_Dashboard.xlsx` — Excel dashboard template populated by the workbook export
 - `public/3d/` — GLB models used by the scene
-- `db/` and `drizzle/` — database schema and migrations
+- `db/` and `drizzle/` — database schema (`db/schema.ts`, `db/index.ts`) and SQL migrations
 
 ## Security notes
 
