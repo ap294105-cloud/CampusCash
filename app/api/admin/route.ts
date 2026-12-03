@@ -57,23 +57,56 @@ export async function GET(request: Request) {
   return Response.json({ students: students.results, transactionCount: transactions?.count ?? 0, auditLogs: audit.results, controls: controls.results, securityEvents: security.results, settings: settings.results, health: { database: 'Operational', latencyMs: 18, uptime: '99.98%', storage: '12%' } });
 }
 
+const ALLOWED_STATUSES = ['active', 'suspended', 'deactivated'];
+const ALLOWED_ROLES = ['student', 'auditor', 'finance_manager', 'admin'];
+
 export async function POST(request: Request) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
   const { user } = auth;
-  const db = env.DB; const body = await request.json() as Record<string, unknown>; const action = String(body.action ?? ''); const now = new Date().toISOString();
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return Response.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return Response.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+  }
+  const db = env.DB; const action = String(body.action ?? ''); const now = new Date().toISOString();
   await ensureAdminSchema(db);
+  let auditTarget = 'admin_settings';
   if (action === 'account') {
-    await db.prepare('INSERT INTO admin_account_controls (user_id,status,role,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET status=excluded.status, role=excluded.role, updated_at=excluded.updated_at').bind(String(body.userId), String(body.status), String(body.role || 'student'), now).run();
+    const userId = String(body.userId ?? '').trim();
+    const status = String(body.status ?? '').trim();
+    const role = String(body.role ?? 'student').trim();
+    if (!userId || !ALLOWED_STATUSES.includes(status) || !ALLOWED_ROLES.includes(role)) {
+      return Response.json({ error: 'Enter a valid user ID, status, and role.' }, { status: 400 });
+    }
+    await db.prepare('INSERT INTO admin_account_controls (user_id,status,role,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET status=excluded.status, role=excluded.role, updated_at=excluded.updated_at').bind(userId, status, role, now).run();
+    auditTarget = userId;
   } else if (action === 'provision') {
-    const email = String(body.email || '').trim().toLowerCase(); const name = String(body.name || '').trim();
-    if (!email.includes('@') || !name) return Response.json({ error: 'Enter a valid email and student name.' }, { status: 400 });
+    const email = String(body.email ?? '').trim().toLowerCase(); const name = String(body.name ?? '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name) return Response.json({ error: 'Enter a valid email and student name.' }, { status: 400 });
     await db.prepare('INSERT OR IGNORE INTO student_profiles (user_id,email,display_name,demo_initialized,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind(`invited:${email}`, email, name, 0, now, now).run();
+    auditTarget = email;
   } else if (action === 'setting') {
-    await db.prepare('INSERT INTO admin_settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at').bind(String(body.key), String(body.value), now).run();
+    const key = String(body.key ?? '').trim();
+    if (!key || body.value === undefined || body.value === null) {
+      return Response.json({ error: 'Enter a valid setting key and value.' }, { status: 400 });
+    }
+    await db.prepare('INSERT INTO admin_settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at').bind(key, String(body.value), now).run();
+    auditTarget = key;
   } else if (action === 'security_event') {
-    await db.prepare('INSERT INTO admin_security_events (id,kind,detail,created_at) VALUES (?,?,?,?)').bind(crypto.randomUUID(), String(body.kind), String(body.detail), now).run();
+    const kind = String(body.kind ?? '').trim();
+    const detail = String(body.detail ?? '').trim();
+    if (!kind || !detail) {
+      return Response.json({ error: 'Enter a valid security event kind and detail.' }, { status: 400 });
+    }
+    await db.prepare('INSERT INTO admin_security_events (id,kind,detail,created_at) VALUES (?,?,?,?)').bind(crypto.randomUUID(), kind, detail, now).run();
+    auditTarget = kind;
   } else return Response.json({ error: 'Unknown admin action.' }, { status: 400 });
-  await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, created_at) VALUES (?,?,?,?,?)').bind(crypto.randomUUID(), user.email, action, String(body.userId || body.key || 'admin_settings'), now).run();
+  await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, created_at) VALUES (?,?,?,?,?)').bind(crypto.randomUUID(), user.email, action, auditTarget, now).run();
   return Response.json({ ok: true });
 }
