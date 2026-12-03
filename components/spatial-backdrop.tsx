@@ -10,7 +10,7 @@ export function SpatialBackdrop({ view, goalProgress = 0 }: { view: string; goal
   const progress = useRef(goalProgress);
   useEffect(()=>{progress.current=goalProgress;choose.current(active.current);},[goalProgress]);
   const [lightMode,setLightMode]=useState(false);
-  useEffect(()=>{setLightMode(localStorage.getItem('campus-visual-mode')==='light');},[]);
+  useEffect(()=>{try{setLightMode(localStorage.getItem('campus-visual-mode')==='light');}catch{}},[]);
   const host = useRef<HTMLDivElement>(null);
   const active = useRef(view);
   const choose = useRef<(view: string) => void>(() => {});
@@ -86,7 +86,7 @@ export function SpatialBackdrop({ view, goalProgress = 0 }: { view: string; goal
         line.rotation.set(.5 + i * .4, .3, .2); orbit.add(line);
       }
       let px = 0, py = 0, frame = 0, last = 0, t = 0;
-      const pointer = (e: PointerEvent) => { px = e.clientX / innerWidth - .5; py = e.clientY / innerHeight - .5; };
+      const pointer = (e: PointerEvent) => { if (!innerWidth || !innerHeight) return; px = e.clientX / innerWidth - .5; py = e.clientY / innerHeight - .5; };
       window.addEventListener('pointermove', pointer, { passive: true });
       const resize = () => { const w = element.clientWidth, h = element.clientHeight; if (!w || !h) return; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); const narrow = w < 700; anchor.position.set(narrow ? 1.8 : camera.aspect * 1.9, narrow ? 2.8 : 1.45, 0); anchor.scale.setScalar(narrow ? .55 : .85); dirty = true; };
       const observer = new ResizeObserver(resize); observer.observe(element); resize();
@@ -122,5 +122,5 @@ export function SpatialBackdrop({ view, goalProgress = 0 }: { view: string; goal
     return () => { disposed = true; cleanup(); motion.removeEventListener('change', motionChanged); };
   }, [lightMode]);
 
-  return <><div className={`spatial-backdrop ${ready ? 'is-ready' : ''}`} ref={host} aria-hidden="true" /><div className="spatial-atmosphere" aria-hidden="true" /><div className="spatial-controls"><Button variant="outline" size="sm" onClick={()=>{localStorage.setItem('campus-visual-mode',lightMode?'full':'light');setLightMode(!lightMode);window.dispatchEvent(new Event('campus-quality'));}}>{lightMode?'Enable 3D':'Light mode'}</Button><Button className="spatial-motion" variant="outline" size="sm" onClick={() => setPaused(!paused)} aria-label={paused ? 'Resume 3D motion' : 'Pause 3D motion'}>{paused ? <Play /> : <Pause />}<span>{paused ? 'Motion paused' : '3D motion'}</span></Button></div></>;
+  return <><div className={`spatial-backdrop ${ready ? 'is-ready' : ''}`} ref={host} aria-hidden="true" /><div className="spatial-atmosphere" aria-hidden="true" /><div className="spatial-controls"><Button variant="outline" size="sm" onClick={()=>{try{localStorage.setItem('campus-visual-mode',lightMode?'full':'light');}catch{}setLightMode(!lightMode);window.dispatchEvent(new Event('campus-quality'));}}>{lightMode?'Enable 3D':'Light mode'}</Button><Button className="spatial-motion" variant="outline" size="sm" onClick={() => setPaused(!paused)} aria-label={paused ? 'Resume 3D motion' : 'Pause 3D motion'}>{paused ? <Play /> : <Pause />}<span>{paused ? 'Motion paused' : '3D motion'}</span></Button></div></>;
 }
