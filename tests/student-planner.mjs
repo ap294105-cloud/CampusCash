@@ -27,5 +27,9 @@ assert.equal((await post({action:'create',kind:'split',name:'Food',amount:1,peop
 items=await (await api.GET()).json();const split=items.find(x=>x.kind==='split');assert.equal((await post({action:'settle',id:split.id,person:'B'})).status,200);assert.equal((await post({action:'settle',id:split.id,person:'C'})).status,200);
 const settled=(await (await api.GET()).json()).find(x=>x.kind==='split');assert.equal(settled.paid1,1);assert.equal(settled.paid2,1);
 assert.equal((await post({action:'create',kind:'bill',name:'Invalid',amount:-1,due:'2026-02-30',frequency:'monthly'})).status,400);
+assert.equal(JSON.stringify(lib.readCsv('\uFEFFDate,Amount\n2026-09-10,50')),JSON.stringify([['Date','Amount'],['2026-09-10','50']]));
+assert.equal(lib.billReserve([{kind:'bill',due:'invalid-date',frequency:'monthly',amountPaise:100,anchorDay:1},{kind:'bill',due:'2026-09-01',frequency:'daily',amountPaise:100,anchorDay:1}],'2026-09-11'),0);
+assert.equal(lib.splitShares({people:[],amountPaise:100}).length,0);
+assert.equal((await api.POST(new Request('https://test/api/planner',{method:'POST',headers:{'content-type':'application/json'},body:'{bad json'}))).status,400);
 user=null;assert.equal((await api.GET()).status,401);assert.equal((await post({action:'delete',id:split.id})).status,401);
 console.log('Passed: calendar boundaries, CSV escaping, reserve totals, exact split rounding, persistence, per-user isolation, duplicate payment protection, settlements, validation, authentication.');
