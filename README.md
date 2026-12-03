@@ -44,6 +44,20 @@ Create a production build with:
 npm run build
 ```
 
+Preview the built Worker locally with Wrangler:
+
+```bash
+npm run start
+```
+
+Run checks and maintenance scripts:
+
+- `node tests/student-planner.mjs` — run the planner unit and API route tests (uses Node's built-in `node:sqlite`)
+- `npx tsc --noEmit` — run TypeScript type-checking
+- `npm run lint` — run `oxlint`
+- `npm run format` — format files with `oxfmt`
+- `npm run db:generate` — generate Drizzle SQLite/D1 migrations from `db/schema.ts`
+
 The project uses Vinext, React, Three.js, Tailwind CSS, Recharts, and Cloudflare Workers-compatible output. Persistent finance data is stored in the configured D1 database, and ChatGPT identity authentication protects private workspaces.
 
 ## Project structure
