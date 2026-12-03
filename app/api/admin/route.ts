@@ -3,17 +3,35 @@ import { getChatGPTUser } from '@/app/chatgpt-auth';
 
 const SUPER_ADMIN_EMAIL = 'ap294105@gmail.com';
 
-export async function GET(request: Request) {
-  const url = new URL(request.url);
+async function requireAdmin() {
   const user = await getChatGPTUser();
-  if (!user || user.email.toLowerCase() !== SUPER_ADMIN_EMAIL) return Response.json({ error: 'Admin access required.' }, { status: 403 });
-  const db = env.DB;
+  if (!user) {
+    return { error: Response.json({ error: 'Authentication required.' }, { status: 401 }) };
+  }
+  if (user.email.toLowerCase() !== SUPER_ADMIN_EMAIL) {
+    return { error: Response.json({ error: 'Admin access required.' }, { status: 403 }) };
+  }
+  return { user };
+}
+
+async function ensureAdminSchema(db: D1Database) {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS admin_account_controls (user_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active', role TEXT NOT NULL DEFAULT 'student', updated_at TEXT NOT NULL)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS admin_security_events (id TEXT PRIMARY KEY, kind TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS admin_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS audit_logs (id TEXT PRIMARY KEY, actor_email TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, created_at TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS student_profiles (user_id TEXT PRIMARY KEY, email TEXT NOT NULL, display_name TEXT NOT NULL, demo_initialized INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS student_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, description TEXT NOT NULL, amount_paise INTEGER NOT NULL, type TEXT NOT NULL, category TEXT NOT NULL, occurred_on TEXT NOT NULL, account TEXT NOT NULL DEFAULT 'UPI', payment_method TEXT NOT NULL DEFAULT 'UPI', note TEXT NOT NULL DEFAULT '', is_demo INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`),
   ]);
-  await db.prepare(`CREATE TABLE IF NOT EXISTS audit_logs (id TEXT PRIMARY KEY, actor_email TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, created_at TEXT NOT NULL)`).run();
+}
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
+  const { user } = auth;
+  const db = env.DB;
+  await ensureAdminSchema(db);
   await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, created_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), user.email, 'admin_view', 'admin_dashboard', new Date().toISOString()).run();
   if (url.searchParams.get('format') === 'audit_csv') {
     const auditExport = await db.prepare('SELECT id, actor_email, action, target, created_at FROM audit_logs ORDER BY created_at DESC').all();
@@ -40,14 +58,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const user = await getChatGPTUser();
-  if (!user || user.email.toLowerCase() !== SUPER_ADMIN_EMAIL) return Response.json({ error: 'Admin access required.' }, { status: 403 });
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
+  const { user } = auth;
   const db = env.DB; const body = await request.json() as Record<string, unknown>; const action = String(body.action ?? ''); const now = new Date().toISOString();
-  await db.batch([
-    db.prepare(`CREATE TABLE IF NOT EXISTS admin_account_controls (user_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active', role TEXT NOT NULL DEFAULT 'student', updated_at TEXT NOT NULL)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS admin_security_events (id TEXT PRIMARY KEY, kind TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS admin_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`),
-  ]);
+  await ensureAdminSchema(db);
   if (action === 'account') {
     await db.prepare('INSERT INTO admin_account_controls (user_id,status,role,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET status=excluded.status, role=excluded.role, updated_at=excluded.updated_at').bind(String(body.userId), String(body.status), String(body.role || 'student'), now).run();
   } else if (action === 'provision') {
