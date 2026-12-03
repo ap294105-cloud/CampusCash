@@ -403,7 +403,8 @@ async function handleFinanceAction(
     }
 
     if (action === 'deleteBudget') {
-      await db.prepare('DELETE FROM student_budgets WHERE user_id = ? AND category = ?').bind(user.userId, String(body.category ?? '')).run();
+      const result = await db.prepare('DELETE FROM student_budgets WHERE user_id = ? AND category = ?').bind(user.userId, String(body.category ?? '')).run();
+      if (!result.meta.changes) return Response.json({ error: 'Budget not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
@@ -453,7 +454,8 @@ async function handleFinanceAction(
     }
 
     if (action === 'deleteGoal') {
-      await db.prepare('DELETE FROM student_goals WHERE id = ? AND user_id = ?').bind(String(body.goalId ?? ''), user.userId).run();
+      const result = await db.prepare('DELETE FROM student_goals WHERE id = ? AND user_id = ?').bind(String(body.goalId ?? ''), user.userId).run();
+      if (!result.meta.changes) return Response.json({ error: 'Goal not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
@@ -490,7 +492,8 @@ async function handleFinanceAction(
     }
 
     if (action === 'accountDelete') {
-      await db.prepare('DELETE FROM student_accounts WHERE id = ? AND user_id = ?').bind(String(body.id ?? ''), user.userId).run();
+      const result = await db.prepare('DELETE FROM student_accounts WHERE id = ? AND user_id = ?').bind(String(body.id ?? ''), user.userId).run();
+      if (!result.meta.changes) return Response.json({ error: 'Account not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
