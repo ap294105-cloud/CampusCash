@@ -68,4 +68,15 @@ assert.equal(adminErrRes.status,500);
 const adminErrBody=await adminErrRes.json();
 assert.equal(typeof adminErrBody.error,'string');
 assert.ok(adminErrBody.error.length>0);
+
+// Auth header and planner validation tests
+let mockHeaders=new Map();
+const authMod=moduleAt('app/chatgpt-auth.ts',name=>name==='next/headers'?{headers:async()=>({get:k=>mockHeaders.get(k)??null})}:name==='next/navigation'?{redirect:url=>{throw new Error('redirect:'+url);}}:{});
+mockHeaders=new Map([['oai-authenticated-user-id','   '],['oai-authenticated-user-email','a@b.test']]);
+assert.equal(await authMod.getChatGPTUser(),null);
+mockHeaders=new Map([['oai-authenticated-user-id',' u1 '],['oai-authenticated-user-email',' u1@b.test '],['oai-authenticated-user-full-name','%20%20'],['oai-authenticated-user-full-name-encoding','percent-encoded-utf-8']]);
+assert.equal(JSON.stringify(await authMod.getChatGPTUser()),JSON.stringify({userId:'u1',displayName:'u1@b.test',email:'u1@b.test',fullName:null}));
+user={userId:'alice',email:'alice@example.test'};
+assert.equal((await post({action:'delete',id:'  '})).status,400);
+assert.equal((await post({action:'create',kind:'bill',name:'WiFi',amount:500,due:' 2026-03-15 ',frequency:'monthly'})).status,200);
 console.log('Passed: calendar boundaries, CSV escaping, reserve totals, exact split rounding, persistence, per-user isolation, duplicate payment protection, settlements, validation, authentication.');
