@@ -162,6 +162,15 @@ const toRupees = (paise: number) => paise / 100;
 const formatMoney = (paise: number) => currency.format(toRupees(paise));
 const goalPercent = (goal: SavingsGoal) => goal.targetPaise > 0 ? Math.min(100, Math.max(0, Math.round((goal.currentPaise / goal.targetPaise) * 100))) : 0;
 const monthLabel = (month: string) => new Date(`${month}-02T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+function sumExpensesByCategory(rows: Transaction[]): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const item of rows) {
+    if (item.type === 'expense') {
+      totals.set(item.category, (totals.get(item.category) ?? 0) + item.amountPaise);
+    }
+  }
+  return totals;
+}
 
 const fallbackData: FinanceData = {
   transactions: [
@@ -320,7 +329,7 @@ export default function Home() {
           note: form.get('note'),
         }),
       });
-      const result = (await response.json()) as { error?: string };
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(result.error ?? 'Unable to save the transaction.');
       await loadData();
       setDialogOpen(false);
@@ -341,7 +350,7 @@ export default function Home() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const result = (await response.json()) as { error?: string };
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(result.error ?? 'Unable to save your change.');
       await loadData();
       setMessage(successMessage);
@@ -358,7 +367,8 @@ export default function Home() {
   const deleteTransaction = async (id: string) => {
     try {
       const response = await fetch(`/api/finance?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (!response.ok) throw new Error('Unable to remove the transaction.');
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? 'Unable to remove the transaction.');
       await loadData();
       setMessage('Transaction removed.');
     } catch (removeError) {
@@ -542,8 +552,8 @@ function Overview({ data, transactions, totals, month, onNavigate }: { data: Fin
     return { month: monthLabel(key).slice(0, 3), income: sum('income'), expenses: sum('expense'), savings: sum('savings') };
   });
   const spending = data.budgets.map((budget) => ({ ...budget, spent: transactions.filter((item) => item.type === 'expense' && item.category === budget.category).reduce((sum, item) => sum + item.amountPaise, 0) })).sort((a, b) => b.spent - a.spent);
-  const expenseByCategory = transactions.filter((item) => item.type === 'expense').reduce<Record<string, number>>((map, item) => ({ ...map, [item.category]: (map[item.category] ?? 0) + item.amountPaise }), {});
-  const unplannedSpend = Object.entries(expenseByCategory).filter(([category]) => !data.budgets.some((budget) => budget.category === category)).reduce((sum, [, amount]) => sum + amount, 0);
+  const expenseByCategory = sumExpensesByCategory(transactions);
+  const unplannedSpend = [...expenseByCategory.entries()].filter(([category]) => !data.budgets.some((budget) => budget.category === category)).reduce((sum, [, amount]) => sum + amount, 0);
   const categoryData = spending.filter((item) => item.spent > 0).slice(0, 5).map((item) => ({ name: item.category, value: toRupees(item.spent) }));
   const pieColors = ['#173e36', '#e7bb79', '#5d67b2', '#77a697', '#d56d4f'];
   const liveToday = getKolkataToday();
@@ -704,8 +714,8 @@ function ReportsView({ transactions, totals, month }: { transactions: Transactio
     const sum = (type: TransactionType) => current.filter((item) => item.type === type).reduce((total, item) => total + item.amountPaise, 0);
     return { month: monthLabel(month).slice(0, 3), income: toRupees(sum('income')), expenses: toRupees(sum('expense')), savings: toRupees(sum('savings')), balance: toRupees(sum('income') - sum('expense') - sum('savings')) };
   });
-  const topCategory = transactions.filter((item) => item.type === 'expense' && item.occurredOn.startsWith(month)).reduce<Record<string, number>>((map, item) => ({ ...map, [item.category]: (map[item.category] ?? 0) + item.amountPaise }), {});
-  const top = Object.entries(topCategory).sort((a, b) => b[1] - a[1])[0];
+  const topCategory = sumExpensesByCategory(transactions.filter((item) => item.occurredOn.startsWith(month)));
+  const top = [...topCategory.entries()].sort((a, b) => b[1] - a[1])[0];
   const previousBalance = rows.length > 1 ? rows.at(-2)?.balance ?? 0 : 0;
   const balanceChange = toRupees(totals.balance) - previousBalance;
   return <><div className="grid gap-4 sm:grid-cols-3"><MiniStat label={`${monthLabel(month)} surplus`} value={formatMoney(totals.balance)} icon={TrendingUp} /><MiniStat label="Savings rate" value={`${totals.income ? Math.round((totals.savings / totals.income) * 100) : 0}%`} icon={PiggyBank} /><MiniStat label="Largest spend area" value={top?.[0] ?? 'None yet'} icon={BarChart3} /></div><div className="mt-5 grid gap-5 xl:grid-cols-[1.35fr_0.65fr]"><Panel title="Three-month direction" subtitle="Closing balance after spending and savings"><ChartContainer config={chartConfig} className="mt-5 h-[310px] w-full"><LineChart data={rows} margin={{ left: -15, right: 18 }}><CartesianGrid vertical={false} strokeDasharray="4 4" /><XAxis dataKey="month" axisLine={false} tickLine={false} /><YAxis axisLine={false} tickLine={false} tickFormatter={(value) => `₹${value / 1000}k`} /><ChartTooltip content={<ChartTooltipContent />} /><Line type="monotone" dataKey="balance" name="Balance" stroke="#173e36" strokeWidth={3} dot={{ fill: '#e7bb79', strokeWidth: 0, r: 5 }} /></LineChart></ChartContainer></Panel><Panel title="This month’s insight" subtitle="A practical read on your numbers"><div className="mt-5 space-y-4">{[{ icon: CircleCheck, title: balanceChange >= 0 ? 'Balance is improving' : 'Balance is lower than last month', copy: `${balanceChange >= 0 ? '+' : ''}${currency.format(balanceChange)} compared with the prior available month.` }, { icon: PiggyBank, title: 'Savings habit started', copy: `${formatMoney(totals.savings)} is already separated from spending money.` }, { icon: CalendarClock, title: 'College payment ahead', copy: 'Use the fee planner to reserve money for upcoming college costs.' }].map((item) => <div key={item.title} className="flex gap-3 rounded-xl bg-[#122b24] p-4"><item.icon className="mt-0.5 size-4 shrink-0 text-[#ecf4ed]" /><div><p className="text-sm font-semibold">{item.title}</p><p className="mt-1 text-xs leading-5 text-[#a2bcb0]">{item.copy}</p></div></div>)}</div></Panel></div><Panel className="mt-5" title="Monthly close checklist" subtitle="Five minutes at month-end keeps every report trustworthy"><div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{['Reconcile bank and UPI balances', 'Check refunds and shared expenses', 'Move savings before spending', 'Set next month’s category limits'].map((item, index) => <div key={item} className="flex gap-3 rounded-xl border border-[#29473e] p-4"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#122b24] text-xs font-bold text-[#ecf4ed]">{index + 1}</span><p className="text-sm font-medium leading-5">{item}</p></div>)}</div></Panel></>;
@@ -747,8 +757,8 @@ function ToolkitView({ data, transactions, totals, month, onNavigate, onImportRo
   const subscriptionTotal = subscriptionRows.reduce((sum, item) => sum + item.amountPaise, 0);
   const projectRows = transactions.filter((item) => item.type === 'expense' && ['AI / ML Learning', 'Technology'].includes(item.category));
   const projectSpent = projectRows.reduce((sum, item) => sum + item.amountPaise, 0);
-  const categoryTotals = expenseRows.reduce<Record<string, number>>((map, item) => ({ ...map, [item.category]: (map[item.category] ?? 0) + item.amountPaise }), {});
-  const highestCategory = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1])[0];
+  const categoryTotals = sumExpensesByCategory(expenseRows);
+  const highestCategory = [...categoryTotals.entries()].sort((a, b) => b[1] - a[1])[0];
   const assistantAnswer = assistantPrompt === 'pace'
     ? `At your current pace of ${currency.format(dailyPace)} per day, ${runwayDate ? `your available balance lasts to about ${runwayDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : 'there is not enough spending history to forecast yet'}.`
     : assistantPrompt === 'category'
