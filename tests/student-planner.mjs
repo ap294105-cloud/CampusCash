@@ -32,4 +32,20 @@ assert.equal(lib.billReserve([{kind:'bill',due:'invalid-date',frequency:'monthly
 assert.equal(lib.splitShares({people:[],amountPaise:100}).length,0);
 assert.equal((await api.POST(new Request('https://test/api/planner',{method:'POST',headers:{'content-type':'application/json'},body:'{bad json'}))).status,400);
 user=null;assert.equal((await api.GET()).status,401);assert.equal((await post({action:'delete',id:split.id})).status,401);
+
+// Finance API regression tests
+const financeSql=new DatabaseSync(':memory:');
+const financeDb={prepare(query){let values=[];return {bind(...args){values=args;return this;},async all(){return {results:financeSql.prepare(query).all(...values)};},async first(){return financeSql.prepare(query).get(...values)||null;},async run(){const res=financeSql.prepare(query).run(...values);return {...res,meta:{changes:Number(res.changes??0)}};}};},async batch(statements){financeSql.exec('BEGIN');try{const result=[];for(const s of statements)result.push(await s.run());financeSql.exec('COMMIT');return result;}catch(e){financeSql.exec('ROLLBACK');throw e;}}};
+let financeUser={userId:'alice',email:'alice@example.test',displayName:'Alice',fullName:'Alice'};
+const financeApi=moduleAt('app/api/finance/route.ts',name=>name==='cloudflare:workers'?{env:{DB:financeDb}}:name.includes('chatgpt-auth')?{getChatGPTUser:async()=>financeUser}:lib);
+const financePost=body=>financeApi.POST(new Request('https://test/api/finance',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
+assert.equal((await financePost({action:'bulkTransactions',rows:'bad'})).status,400);
+const bulkRes=await financePost({action:'bulkTransactions',rows:[null,'bad',[1],{description:'Metro card',amount:150,occurredOn:'2026-09-10',type:' Expense '}]});
+assert.equal(bulkRes.status,200);
+assert.deepEqual(await bulkRes.json(),{ok:true,imported:1,skipped:3});
+assert.equal((await financePost({action:'transaction',description:'Stipend',amount:500,occurredOn:'2026-09-11',type:' Income '})).status,200);
+assert.equal((await financePost({action:'deleteBudget',category:'  '})).status,400);
+assert.equal((await financePost({action:'deleteGoal',goalId:'  '})).status,400);
+assert.equal((await financePost({action:'accountDelete',id:''})).status,400);
+assert.equal((await financePost({action:'deleteBudget',category:'Nonexistent'})).status,404);
 console.log('Passed: calendar boundaries, CSV escaping, reserve totals, exact split rounding, persistence, per-user isolation, duplicate payment protection, settlements, validation, authentication.');

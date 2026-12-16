@@ -318,7 +318,7 @@ async function handleFinanceAction(
 
     if (action === 'transaction') {
       const description = String(body.description ?? '').trim();
-      const type = String(body.type ?? 'expense');
+      const type = String(body.type ?? 'expense').trim().toLowerCase();
       const category = String(body.category ?? '').trim() || 'Personal';
       const occurredOn = String(
         body.occurredOn ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()),
@@ -360,16 +360,18 @@ async function handleFinanceAction(
     }
 
     if (action === 'bulkTransactions') {
-      const rows = Array.isArray(body.rows) ? body.rows : [];
+      if (!Array.isArray(body.rows)) return Response.json({ error: 'Rows must be an array.' }, { status: 400 });
+      const rows = body.rows;
       if (rows.length > 500) return Response.json({ error: 'Please import 500 rows or fewer at a time.' }, { status: 400 });
       const existing = await db.prepare('SELECT description, amount_paise, occurred_on, type, account FROM student_transactions WHERE user_id = ?').bind(user.userId).all<{ description: string; amount_paise: number; occurred_on: string; type:string; account:string }>();
       const known = new Set(existing.results.map((row) => JSON.stringify([row.description,row.amount_paise,row.occurred_on,row.type,row.account])));
       const statements = rows.flatMap((row) => {
+        if (!row || typeof row !== 'object' || Array.isArray(row)) return [];
         const item = row as Record<string, unknown>;
         const description = String(item.description ?? '').trim();
         const amountPaise = toPaise(item.amount, 1);
         const occurredOn = String(item.occurredOn ?? '').trim();
-        const type = String(item.type ?? 'expense');
+        const type = String(item.type ?? 'expense').trim().toLowerCase();
         const category = String(item.category ?? 'Personal').trim() || 'Personal';
         if (!description || amountPaise === null || !validDate(occurredOn) || !['income', 'expense', 'savings'].includes(type)) return [];
         const account = String(item.account ?? '').trim() || 'Bank account';
@@ -403,16 +405,18 @@ async function handleFinanceAction(
     }
 
     if (action === 'deleteBudget') {
-      const result = await db.prepare('DELETE FROM student_budgets WHERE user_id = ? AND category = ?').bind(user.userId, String(body.category ?? '')).run();
+      const category = String(body.category ?? '').trim();
+      if (!category) return Response.json({ error: 'Budget category is required.' }, { status: 400 });
+      const result = await db.prepare('DELETE FROM student_budgets WHERE user_id = ? AND category = ?').bind(user.userId, category).run();
       if (!result.meta.changes) return Response.json({ error: 'Budget not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
     if (action === 'updateTransaction') {
-      const id = String(body.id ?? '');
+      const id = String(body.id ?? '').trim();
       const description = String(body.description ?? '').trim();
       const category = String(body.category ?? '').trim();
-      const type = String(body.type ?? 'expense');
+      const type = String(body.type ?? 'expense').trim().toLowerCase();
       const occurredOn = String(body.occurredOn ?? '').trim();
       const account = String(body.account ?? '').trim();
       const paymentMethod = String(body.paymentMethod ?? '').trim();
@@ -454,13 +458,15 @@ async function handleFinanceAction(
     }
 
     if (action === 'deleteGoal') {
-      const result = await db.prepare('DELETE FROM student_goals WHERE id = ? AND user_id = ?').bind(String(body.goalId ?? ''), user.userId).run();
+      const goalId = String(body.goalId ?? '').trim();
+      if (!goalId) return Response.json({ error: 'Goal id is required.' }, { status: 400 });
+      const result = await db.prepare('DELETE FROM student_goals WHERE id = ? AND user_id = ?').bind(goalId, user.userId).run();
       if (!result.meta.changes) return Response.json({ error: 'Goal not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
 
     if (action === 'goalUpdate') {
-      const id = String(body.id ?? '');
+      const id = String(body.id ?? '').trim();
       const name = String(body.name ?? '').trim();
       const targetPaise = toPaise(body.target, 1);
       const deadline = String(body.deadline ?? '').trim();
@@ -481,7 +487,7 @@ async function handleFinanceAction(
     }
 
     if (action === 'accountUpdate') {
-      const id = String(body.id ?? '');
+      const id = String(body.id ?? '').trim();
       const name = String(body.name ?? '').trim();
       const balancePaise = toPaise(body.balance ?? 0, 0);
       if (!id || !name || balancePaise === null) return Response.json({ error: 'Please enter a valid account.' }, { status: 400 });
@@ -492,7 +498,9 @@ async function handleFinanceAction(
     }
 
     if (action === 'accountDelete') {
-      const result = await db.prepare('DELETE FROM student_accounts WHERE id = ? AND user_id = ?').bind(String(body.id ?? ''), user.userId).run();
+      const id = String(body.id ?? '').trim();
+      if (!id) return Response.json({ error: 'Account id is required.' }, { status: 400 });
+      const result = await db.prepare('DELETE FROM student_accounts WHERE id = ? AND user_id = ?').bind(id, user.userId).run();
       if (!result.meta.changes) return Response.json({ error: 'Account not found.' }, { status: 404 });
       return Response.json({ ok: true });
     }
