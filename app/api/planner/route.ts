@@ -24,10 +24,11 @@ export async function POST(request: Request) {
    if (!name || !Number.isSafeInteger(amountPaise) || amountPaise <= 0 || amountPaise > 10000000000) return fail('Enter a name and a valid positive amount.');
    let payload;
    if (b.kind === 'bill') {
-    if (!validDate(b.due) || !['monthly','weekly','yearly'].includes(b.frequency)) return fail('Choose a valid due date and frequency.');
+    const due = String(b.due ?? '').trim();
+    if (!validDate(due) || !['monthly','weekly','yearly'].includes(b.frequency)) return fail('Choose a valid due date and frequency.');
     const category = String(b.category ?? '').trim().slice(0,80) || 'Subscriptions';
     const account = String(b.account ?? '').trim().slice(0,80) || 'Bank account';
-    payload = {name,amountPaise,due:b.due,frequency:b.frequency,anchorDay:Number(b.due.slice(-2)),category,account};
+    payload = {name,amountPaise,due,frequency:b.frequency,anchorDay:Number(due.slice(-2)),category,account};
    } else if (b.kind === 'split') {
     const people = [...new Set(String(b.people || '').split(',').map((x:string)=>x.trim()).filter(Boolean))];
     const payer = String(b.payer||'').trim();
@@ -36,19 +37,21 @@ export async function POST(request: Request) {
    } else return fail('Unknown planner item.');
    await db.prepare('INSERT INTO student_planner_items (id,user_id,kind,payload) VALUES (?,?,?,?)').bind(crypto.randomUUID(),user.userId,b.kind,JSON.stringify(payload)).run();
   } else {
-   const row = await db.prepare('SELECT kind,payload FROM student_planner_items WHERE id=? AND user_id=?').bind(String(b.id),user.userId).first<{kind:string;payload:string}>();
+   const id = String(b.id ?? '').trim();
+   if (!id) return fail('Item id is required.', 400);
+   const row = await db.prepare('SELECT kind,payload FROM student_planner_items WHERE id=? AND user_id=?').bind(id,user.userId).first<{kind:string;payload:string}>();
    if (!row) return fail('Item no longer exists.',404);
    const item = JSON.parse(row.payload);
-   if (b.action === 'delete') await db.prepare('DELETE FROM student_planner_items WHERE id=? AND user_id=?').bind(b.id,user.userId).run();
+   if (b.action === 'delete') await db.prepare('DELETE FROM student_planner_items WHERE id=? AND user_id=?').bind(id,user.userId).run();
    else if (b.action === 'settle' && row.kind === 'split') {
     if (!item.people.includes(b.person) || b.person === item.payer) return fail('Choose a participant who owes money.');
-    await db.prepare('UPDATE student_planner_items SET payload=json_set(payload, ?, 1) WHERE id=? AND user_id=?').bind('$.paid'+item.people.indexOf(b.person),b.id,user.userId).run();
+    await db.prepare('UPDATE student_planner_items SET payload=json_set(payload, ?, 1) WHERE id=? AND user_id=?').bind('$.paid'+item.people.indexOf(b.person),id,user.userId).run();
    } else if (b.action === 'pay' && row.kind === 'bill') {
     if (b.due !== item.due) return fail('This bill was already updated. Refresh before paying.');
     const updated = {...item,due:nextDue(item.due,item.frequency,item.anchorDay)};
     const results = await db.batch([
-     db.prepare("INSERT OR IGNORE INTO student_transactions (id,user_id,description,amount_paise,type,category,occurred_on,account,payment_method,note,is_demo,created_at) VALUES (?,?,?,?,'expense',?,?,?,'Bank transfer',?,0,?)").bind('bill:'+b.id+':'+item.due,user.userId,item.name,item.amountPaise,item.category,new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date()),item.account,'Recurring bill due '+item.due,new Date().toISOString()),
-     db.prepare('UPDATE student_planner_items SET payload=? WHERE id=? AND user_id=? AND payload=?').bind(JSON.stringify(updated),b.id,user.userId,row.payload)
+     db.prepare("INSERT OR IGNORE INTO student_transactions (id,user_id,description,amount_paise,type,category,occurred_on,account,payment_method,note,is_demo,created_at) VALUES (?,?,?,?,'expense',?,?,?,'Bank transfer',?,0,?)").bind('bill:'+id+':'+item.due,user.userId,item.name,item.amountPaise,item.category,new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date()),item.account,'Recurring bill due '+item.due,new Date().toISOString()),
+     db.prepare('UPDATE student_planner_items SET payload=? WHERE id=? AND user_id=? AND payload=?').bind(JSON.stringify(updated),id,user.userId,row.payload)
     ]);
     const updateResult = results[1] as { meta?: { changes?: number }; changes?: number } | undefined;
     const updatedRows = updateResult?.meta?.changes ?? updateResult?.changes ?? 1;
